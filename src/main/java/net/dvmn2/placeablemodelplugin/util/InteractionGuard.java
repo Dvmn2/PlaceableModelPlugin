@@ -2,34 +2,45 @@ package net.dvmn2.placeablemodelplugin.util;
 
 import org.bukkit.entity.Player;
 
+import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
 
 /**
- * Защита от повторной обработки одного физического клика (Bukkit/Paper может
- * присылать несколько событий на одно действие, в т.ч. PlayerInteractAtEntityEvent
- * и PlayerInteractEntityEvent подряд). Ключи содержат id сущностей, поэтому
- * {@link #sweepStaleEntries()} нужно вызывать периодически.
+ * Debounces repeated handling of one physical click per player and action.
+ * <p>
+ * Main thread only. Entries are bounded by (players x actions) and removed on quit via {@link #clear(UUID)}.
  */
 public final class InteractionGuard {
 
-    private static final long DEBOUNCE_WINDOW_NANOS = 100_000_000L;   // 100 мс
-    private static final long STALE_ENTRY_NANOS = 60_000_000_000L;    // 60 с
-
-    private final Map<String, Long> lastHandledAt = new ConcurrentHashMap<>();
-
-    /**
-     * @return true при первом обращении с этим ключом в окне дебаунса.
-     */
-    public boolean tryConsume(Player player, String actionKey) {
-        String mapKey = player.getUniqueId() + "|" + actionKey;
-        long now = System.nanoTime();
-        Long previous = lastHandledAt.put(mapKey, now);
-        return previous == null || (now - previous) > DEBOUNCE_WINDOW_NANOS;
+    /** Actions that are debounced independently of each other. */
+    public enum Action {
+        BLOCK_PLACE,
+        BLOCK_DENIED,
+        ENTITY_USE
     }
 
-    public void sweepStaleEntries() {
+    /** Debounce window, nanoseconds (100 ms). */
+    private static final long DEBOUNCE_WINDOW_NANOS = 100_000_000L;
+
+    private record Key(UUID player, Action action) {
+    }
+
+    private final Map<Key, Long> lastHandledAt = new HashMap<>();
+
+    /**
+     * Records the action and tells whether it should be handled.
+     *
+     * @return true for the first call within the debounce window
+     */
+    public boolean tryConsume(Player player, Action action) {
         long now = System.nanoTime();
-        lastHandledAt.entrySet().removeIf(entry -> (now - entry.getValue()) > STALE_ENTRY_NANOS);
+        Long previous = lastHandledAt.put(new Key(player.getUniqueId(), action), now);
+        return previous == null || now - previous > DEBOUNCE_WINDOW_NANOS;
+    }
+
+    /** Forgets all entries of the player. */
+    public void clear(UUID player) {
+        lastHandledAt.keySet().removeIf(key -> key.player().equals(player));
     }
 }

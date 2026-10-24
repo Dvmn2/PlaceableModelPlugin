@@ -1,25 +1,22 @@
 package net.dvmn2.placeablemodelplugin.config;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.Locale;
 
 /**
- * Что происходит при подборе модели, над которой стоят другие модели.
+ * What happens when a model in a stack is picked up.
  */
 public enum StackPickup {
-    /** Подбирается выбранная модель и все модели над ней; игрок получает все предметы. */
+    /** Picking up a model also picks up everything stacked above it. */
     ALL,
-    /** Подобрать можно только верхнюю модель; нижние защищены, пока над ними что-то стоит. */
+    /** Only the topmost model can be picked up. */
     TOP_ONLY;
 
-    /**
-     * @return режим по имени из конфига (регистр не важен) или null
-     */
-    public static StackPickup parse(String name) {
-        if (name == null) {
-            return null;
-        }
+    /** Parses a config value ({@code all} or {@code top-only}); returns null for unknown values. */
+    public static @Nullable StackPickup parse(String value) {
         try {
-            return valueOf(name.trim().toUpperCase(Locale.ROOT));
+            return valueOf(value.trim().toUpperCase(Locale.ROOT).replace('-', '_'));
         } catch (IllegalArgumentException ex) {
             return null;
         }

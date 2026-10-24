@@ -1,76 +1,74 @@
 package net.dvmn2.placeablemodelplugin.listener;
 
 import net.dvmn2.placeablemodelplugin.Lang;
-import net.dvmn2.placeablemodelplugin.PlaceableModelPlugin;
+import net.dvmn2.placeablemodelplugin.Permissions;
+import net.dvmn2.placeablemodelplugin.PlaceableModelSettings;
 import net.dvmn2.placeablemodelplugin.config.DefinitionRegistry;
 import net.dvmn2.placeablemodelplugin.config.PlaceableDefinition;
+import net.dvmn2.placeablemodelplugin.manager.PickupResult;
+import net.dvmn2.placeablemodelplugin.manager.PlaceResult;
 import net.dvmn2.placeablemodelplugin.manager.PlacedModelManager;
 import net.dvmn2.placeablemodelplugin.util.InteractionGuard;
-import net.dvmn2.placeablemodelplugin.util.PluginKeys;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.block.BlockFace;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.RayTraceResult;
-import org.bukkit.util.Vector;
+
+import java.util.function.Supplier;
 
 /**
- * ПКМ по Interaction-сущности поставленной модели:
+ * Right click on the Interaction entity of a placed model:
  * <ul>
- *     <li>пустая основная рука — подобрать модель (исходный предмет возвращается);</li>
- *     <li>в руке тот же предмет, у записи {@code placement.stackable: true} и игрок не
- *     крадётся — предмет ставится поверх (на верх хитбокса самой верхней модели стопки);</li>
- *     <li>в руке предмет-модель и включён {@code settings.place_through_models} —
- *     предмет ставится на блок, который находится за хитбоксом (иначе хитбокс
- *     мешал бы ставить модели вплотную друг к другу).</li>
+ *     <li>empty main hand: pick the model up (the original item is returned);</li>
+ *     <li>the same item in hand, {@code placement.stackable: true} and the player is not sneaking:
+ *     the item is placed on top of the stack;</li>
+ *     <li>another model item in hand and {@code settings.place-through-models} is on: the item is placed
+ *     on the block behind the hitbox (otherwise the hitbox would stop models from being placed side by side).</li>
  * </ul>
- * Событие отменяется всегда, чтобы клик не "просачивался" в ванильную логику.
- * Слушаем родительское {@link PlayerInteractEntityEvent}: оно же ловит и
- * PlayerInteractAtEntityEvent; дубли гасит {@link InteractionGuard}.
+ * The event is always cancelled so the click does not leak into vanilla logic.
  */
 public final class EntityInteractListener implements Listener {
 
-    private static final double REACH = 5.0;
-    private static final long GUARD_SWEEP_INTERVAL_TICKS = 20L * 60;
+    /** Reach of the block ray trace used to place through a model, blocks. */
+    private static final double REACH_BLOCKS = 5.0;
 
-    private final DefinitionRegistry registry;
     private final PlacedModelManager manager;
-    private final InteractionGuard guard = new InteractionGuard();
+    private final InteractionGuard guard;
+    private final Supplier<DefinitionRegistry> registry;
+    private final Supplier<PlaceableModelSettings> settings;
 
-    public EntityInteractListener(PlaceableModelPlugin plugin, DefinitionRegistry registry, PlacedModelManager manager) {
-        this.registry = registry;
+    public EntityInteractListener(PlacedModelManager manager, InteractionGuard guard,
+                                  Supplier<DefinitionRegistry> registry,
+                                  Supplier<PlaceableModelSettings> settings) {
         this.manager = manager;
-        Bukkit.getScheduler().runTaskTimerAsynchronously(
-                plugin, guard::sweepStaleEntries, GUARD_SWEEP_INTERVAL_TICKS, GUARD_SWEEP_INTERVAL_TICKS);
+        this.guard = guard;
+        this.registry = registry;
+        this.settings = settings;
     }
 
-    @EventHandler(ignoreCancelled = true)
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGH)
     public void onEntityInteract(PlayerInteractEntityEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND) {
+        // PlayerInteractAtEntityEvent is a subclass fired for the same click: handle only the base event.
+        if (event instanceof PlayerInteractAtEntityEvent || event.getHand() != EquipmentSlot.HAND) {
             return;
         }
-
-        Entity target = event.getRightClicked();
-        if (!(target instanceof Interaction interaction)) {
-            return;
-        }
-        String type = interaction.getPersistentDataContainer().get(PluginKeys.type(), PersistentDataType.STRING);
-        if (!PluginKeys.TYPE_INTERACTION.equals(type)) {
-            return; // чужая Interaction-сущность
+        if (!(event.getRightClicked() instanceof Interaction interaction)
+                || !manager.isPlacedInteraction(interaction)) {
+            return; // someone else's Interaction entity
         }
 
         event.setCancelled(true);
 
         Player player = event.getPlayer();
-        if (!guard.tryConsume(player, "entity-" + target.getUniqueId())) {
+        if (!guard.tryConsume(player, InteractionGuard.Action.ENTITY_USE)) {
             return;
         }
 
@@ -83,71 +81,54 @@ public final class EntityInteractListener implements Listener {
     }
 
     private void handlePickup(Player player, Interaction interaction) {
-        if (!player.hasPermission(PlaceableModelPlugin.PERM_PICKUP)) {
-            Lang.send(player, Lang.Key.NO_PERMISSION_PICKUP);
+        if (!player.hasPermission(Permissions.PICKUP)) {
+            player.sendMessage(Lang.get(Lang.Key.NO_PERMISSION_PICKUP, player));
             return;
         }
-        manager.pickup(player, interaction);
+        PickupResult result = manager.pickup(player, interaction);
+        ResultMessages.send(player, result);
     }
 
     private void handleHeldItem(Player player, Interaction interaction, ItemStack held) {
-        PlaceableDefinition def = registry.find(held);
+        PlaceableDefinition def = registry.get().find(held);
         if (def == null) {
             return;
         }
-        if (!player.hasPermission(PlaceableModelPlugin.PERM_PLACE)) {
-            Lang.send(player, Lang.Key.NO_PERMISSION_PLACE);
+        if (!player.hasPermission(Permissions.PLACE)) {
+            player.sendMessage(Lang.get(Lang.Key.NO_PERMISSION_PLACE, player));
             return;
         }
 
-        // Тот же предмет, стопка разрешена, игрок не крадётся -> ставим сверху.
-        // С Shift клик работает как обычная "постановка сквозь модель".
-        if (def.stackable()
+        // Same item, stacking allowed, player not sneaking: place on top.
+        // With Shift the click works as a regular "place through the model".
+        if (def.placement().stackable()
                 && def.allows(BlockFace.UP)
                 && !player.isSneaking()
                 && manager.isSameModel(interaction, def)) {
-            handleStack(player, interaction, held, def);
+            applyPlaceResult(player, manager.placeOnTop(player, interaction, held, def));
             return;
         }
 
-        handlePlaceThrough(player, held, def);
-    }
-
-    private void handleStack(Player player, Interaction clicked, ItemStack held, PlaceableDefinition def) {
-        Interaction top = manager.findStackTop(clicked, def);
-        if (top == null) {
-            Lang.sendActionBar(player, Lang.Key.STACK_BLOCKED);
-            return;
-        }
-        if (def.maxStack() > 0 && manager.stackHeight(top, def) >= def.maxStack()) {
-            Lang.sendActionBar(player, Lang.Key.STACK_LIMIT);
-            return;
-        }
-        if (manager.placeOnTop(player, top, held, def)) {
-            manager.consumeOne(player);
+        if (settings.get().placeThroughModels()) {
+            placeThrough(player, held, def);
         }
     }
 
-    private void handlePlaceThrough(Player player, ItemStack held, PlaceableDefinition def) {
-        if (!registry.placeThroughModels()) {
-            return;
-        }
-
-        // Луч только по блокам: сущности (в т.ч. наш хитбокс) он игнорирует.
-        RayTraceResult hit = player.rayTraceBlocks(REACH);
+    private void placeThrough(Player player, ItemStack held, PlaceableDefinition def) {
+        // The ray only hits blocks: entities (including our hitbox) are ignored.
+        RayTraceResult hit = player.rayTraceBlocks(REACH_BLOCKS);
         if (hit == null || hit.getHitBlock() == null || hit.getHitBlockFace() == null) {
             return;
         }
-        Vector pos = hit.getHitPosition();
-        Location point = new Location(player.getWorld(), pos.getX(), pos.getY(), pos.getZ());
-        BlockFace face = hit.getHitBlockFace();
-        if (!def.allows(face)) {
-            Lang.sendActionBar(player, Lang.Key.SURFACE_NOT_ALLOWED);
-            return;
-        }
+        Location point = hit.getHitPosition().toLocation(player.getWorld());
+        applyPlaceResult(player, manager.place(player, point, hit.getHitBlockFace(), held, def));
+    }
 
-        if (manager.place(player, point, face, held, def)) {
+    private void applyPlaceResult(Player player, PlaceResult result) {
+        if (result == PlaceResult.SUCCESS) {
             manager.consumeOne(player);
+        } else {
+            ResultMessages.send(player, result);
         }
     }
 }

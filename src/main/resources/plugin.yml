@@ -1,19 +1,25 @@
 name: PlaceableModelPlugin
+description: Places items with custom models as item displays and picks them back up.
 version: '${version}'
 
 main: net.dvmn2.placeablemodelplugin.PlaceableModelPlugin
-api-version: '1.21.11'
+api-version: '1.21'
 load: POSTWORLD
 
 authors: [ DVMN2 ]
 
 permissions:
   placeablemodel.place:
-    description: Allows placing items with a custom model as item displays.
+    description: Place items that match a config entry
     default: true
   placeablemodel.pickup:
-    description: Allows picking placed models back up.
+    description: Pick placed models back up
     default: true
   placeablemodel.reload:
-    description: Allows /placeablemodel reload.
+    description: Use /placeablemodel reload
     default: op
+  placeablemodel.admin:
+    description: All administrative PlaceableModelPlugin permissions
+    default: op
+    children:
+      placeablemodel.reload: true

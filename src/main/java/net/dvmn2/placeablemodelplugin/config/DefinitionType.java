@@ -1,23 +1,22 @@
 package net.dvmn2.placeablemodelplugin.config;
 
 /**
- * Четыре способа "распознать" кастомный предмет — соответствуют вкладкам
- * ResourceManager. Порядок констант = порядок проверки.
+ * How a held item is matched against a config entry. Each type has its own top-level list in {@code config.yml}.
  */
 public enum DefinitionType {
-    CUSTOM_MODEL_DATA("custom_model_data"),
-    ITEM_MODEL("item_model"),
+    CUSTOM_MODEL_DATA("custom-model-data"),
+    ITEM_MODEL("item-model"),
     EQUIPABLE("equipable"),
-    RENAME("rename", "Rename");
+    RENAME("rename");
 
-    private final String[] configKeys;
+    private final String configKey;
 
-    DefinitionType(String... configKeys) {
-        this.configKeys = configKeys;
+    DefinitionType(String configKey) {
+        this.configKey = configKey;
     }
 
-    /** Допустимые имена массива в config.yml (первое — основное). */
-    public String[] configKeys() {
-        return configKeys;
+    /** Name of the top-level config list holding entries of this type. */
+    public String getConfigKey() {
+        return configKey;
     }
 }

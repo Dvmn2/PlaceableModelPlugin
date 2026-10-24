@@ -1,20 +1,19 @@
 package net.dvmn2.placeablemodelplugin.config;
 
 import org.bukkit.block.BlockFace;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 
 /**
- * Тип поверхности, на которую ставится модель. Определяется гранью кликнутого блока.
+ * Surface a model may be placed on, derived from the clicked block face.
  */
 public enum Surface {
-    /** Верхняя грань блока. */
     FLOOR,
-    /** Любая боковая грань блока. */
-    WALL,
-    /** Нижняя грань блока. */
-    CEILING;
+    CEILING,
+    WALL;
 
+    /** Maps a clicked block face to a surface; sloped and unknown faces count as walls. */
     public static Surface of(BlockFace face) {
         return switch (face) {
             case UP -> FLOOR;
@@ -23,15 +22,10 @@ public enum Surface {
         };
     }
 
-    /**
-     * @return поверхность по имени из конфига (регистр не важен) или null
-     */
-    public static Surface parse(String name) {
-        if (name == null) {
-            return null;
-        }
+    /** Parses a config value case-insensitively; returns null for unknown values. */
+    public static @Nullable Surface parse(String value) {
         try {
-            return valueOf(name.trim().toUpperCase(Locale.ROOT));
+            return valueOf(value.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
             return null;
         }

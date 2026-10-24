@@ -1,71 +1,67 @@
 package net.dvmn2.placeablemodelplugin;
 
-import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import net.dvmn2.placeablemodelplugin.command.PlaceableModelCommand;
 import net.dvmn2.placeablemodelplugin.config.DefinitionRegistry;
+import net.dvmn2.placeablemodelplugin.config.LegacyKeys;
 import net.dvmn2.placeablemodelplugin.listener.BlockInteractListener;
 import net.dvmn2.placeablemodelplugin.listener.EntityInteractListener;
+import net.dvmn2.placeablemodelplugin.listener.PlayerQuitListener;
 import net.dvmn2.placeablemodelplugin.manager.PlacedModelManager;
+import net.dvmn2.placeablemodelplugin.util.InteractionGuard;
+import net.dvmn2.placeablemodelplugin.util.PluginKeys;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
 
+/**
+ * Entry point of PlaceableModelPlugin: places items with custom models as item displays and picks them up again.
+ * <p>
+ * The plugin keeps no files besides {@code config.yml}: placed models live entirely in the world's entities.
+ */
 public final class PlaceableModelPlugin extends JavaPlugin {
 
-    public static final String PERM_PLACE = "placeablemodel.place";
-    public static final String PERM_PICKUP = "placeablemodel.pickup";
-    public static final String PERM_RELOAD = "placeablemodel.reload";
-
-    private static PlaceableModelPlugin instance;
-
-    private final DefinitionRegistry registry = new DefinitionRegistry();
-    private PlacedModelManager manager;
-
-    public PlaceableModelPlugin() {
-        // Как и в TableGamesPlugin: команды регистрируются в конструкторе,
-        // потому что COMMANDS-событие может прийти раньше onEnable().
-        this.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
-            Commands commands = event.registrar();
-            commands.register(
-                    PlaceableModelCommand.build(this),
-                    "Reload PlaceableModelPlugin config.",
-                    List.of("pmodel"));
-        });
-    }
-
-    public static PlaceableModelPlugin getInstance() {
-        return instance;
-    }
+    private volatile PlaceableModelSettings settings;
+    private volatile DefinitionRegistry registry;
 
     @Override
     public void onEnable() {
-        instance = this;
-
         saveDefaultConfig();
-        int loaded = reloadAll();
+        reloadFromConfig();
 
-        this.manager = new PlacedModelManager(this, registry);
+        PluginKeys keys = new PluginKeys(this);
+        InteractionGuard guard = new InteractionGuard();
+        PlacedModelManager manager = new PlacedModelManager(this, keys, () -> registry);
 
-        getServer().getPluginManager().registerEvents(new BlockInteractListener(this, registry, manager), this);
-        getServer().getPluginManager().registerEvents(new EntityInteractListener(this, registry, manager), this);
+        getServer().getPluginManager().registerEvents(
+                new BlockInteractListener(manager, guard, () -> registry), this);
+        getServer().getPluginManager().registerEvents(
+                new EntityInteractListener(manager, guard, () -> registry, () -> settings), this);
+        getServer().getPluginManager().registerEvents(new PlayerQuitListener(guard), this);
 
-        getLogger().info("PlaceableModelPlugin enabled, entries loaded: " + loaded + ".");
+        PlaceableModelCommand command = new PlaceableModelCommand(this, () -> registry);
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
+                event.registrar().register(
+                        command.build(),
+                        "Manage the PlaceableModelPlugin plugin",
+                        List.of("pmodel")));
+
+        getLogger().info("Enabled: " + registry.size() + " definition(s) loaded.");
     }
 
-    @Override
-    public void onDisable() {
-        getLogger().info("PlaceableModelPlugin disabled.");
-    }
-
-    /**
-     * Перечитывает config.yml и пересобирает реестр записей.
-     *
-     * @return число загруженных записей
-     */
-    public int reloadAll() {
+    /** Re-reads {@code config.yml} and swaps in a freshly built settings snapshot and registry. */
+    public void reloadAll() {
         reloadConfig();
-        Lang.setLanguage(getConfig().getString("settings.language", "auto"));
-        return registry.load(getConfig(), getLogger());
+        reloadFromConfig();
+    }
+
+    private void reloadFromConfig() {
+        FileConfiguration config = getConfig();
+        LegacyKeys.warn(config, getLogger());
+        PlaceableModelSettings newSettings = PlaceableModelSettings.parse(config, getLogger());
+        Lang.setLanguage(newSettings.language());
+        this.settings = newSettings;
+        this.registry = DefinitionRegistry.parse(config, getLogger());
     }
 }
