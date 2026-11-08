@@ -8,8 +8,15 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 /**
@@ -34,9 +41,50 @@ public final class DefinitionRegistry {
         this.size = size;
     }
 
-    /** Parses the config; invalid entries are logged and skipped. */
-    public static DefinitionRegistry parse(ConfigurationSection config, Logger log) {
-        return new DefinitionParser(config, log).parse();
+    /**
+     * Parses the config entries and the command-managed entries; invalid entries are logged and skipped.
+     * Entries of {@code config} come first, so they win when both sources match the same item.
+     *
+     * @param config       the plugin config, source of {@code defaults} and of the hand-written entries
+     * @param modelEntries command-managed entries per type, in the same format as the config lists
+     * @param modelsLabel  name of the file the managed entries come from, used in log messages
+     * @param log          receives one warning per invalid value
+     */
+    public static DefinitionRegistry parse(ConfigurationSection config,
+                                           Map<DefinitionType, List<Map<String, Object>>> modelEntries,
+                                           String modelsLabel, Logger log) {
+        return new DefinitionParser(config, log).parse(modelEntries, modelsLabel);
+    }
+
+    /**
+     * Checks one raw entry with the same rules as {@link #parse}, without logging.
+     *
+     * @param config the plugin config, source of {@code defaults}
+     * @param type   list the entry belongs to
+     * @param entry  raw entry as it would be stored
+     * @return problems found, each a log-style English sentence; empty when the entry is valid
+     */
+    public static List<String> validate(ConfigurationSection config, DefinitionType type,
+                                        Map<String, Object> entry) {
+        ProblemCollector collector = new ProblemCollector();
+        Logger log = Logger.getAnonymousLogger();
+        log.setUseParentHandlers(false);
+        log.setLevel(Level.WARNING);
+        log.addHandler(collector);
+        new DefinitionParser(config, log).parseEntry(type, entry, "entry");
+        return List.copyOf(collector.problems);
+    }
+
+    /**
+     * Reads the value the item would be matched by for the given type.
+     *
+     * @return the match value, or null when the item has no such component
+     */
+    public static @Nullable String extractMatch(DefinitionType type, @Nullable ItemStack item) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) {
+            return null;
+        }
+        return extract(type, item.getItemMeta());
     }
 
     /** Finds the entry matching the item, or null when the item is not a placeable model. */
@@ -61,6 +109,17 @@ public final class DefinitionRegistry {
             }
         }
         return null;
+    }
+
+    /** Returns the first entry of the type with exactly this normalized match value, or null. */
+    public @Nullable PlaceableDefinition get(DefinitionType type, String value) {
+        List<PlaceableDefinition> candidates = index.get(type).get(value);
+        return candidates == null || candidates.isEmpty() ? null : candidates.get(0);
+    }
+
+    /** All normalized match values of the type, sorted; the returned set is a read-only copy. */
+    public Set<String> matches(DefinitionType type) {
+        return Collections.unmodifiableSet(new TreeSet<>(index.get(type).keySet()));
     }
 
     /** Number of loaded entries. */
@@ -99,5 +158,26 @@ public final class DefinitionRegistry {
                     ? PlainTextComponentSerializer.plainText().serialize(meta.displayName())
                     : null;
         };
+    }
+
+    /** Collects the messages of a throwaway logger. */
+    private static final class ProblemCollector extends Handler {
+
+        private final List<String> problems = new ArrayList<>();
+
+        @Override
+        public void publish(LogRecord record) {
+            problems.add(record.getMessage());
+        }
+
+        @Override
+        public void flush() {
+            // Nothing is buffered.
+        }
+
+        @Override
+        public void close() {
+            // Nothing to release.
+        }
     }
 }

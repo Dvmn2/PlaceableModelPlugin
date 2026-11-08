@@ -73,7 +73,11 @@ final class DefinitionParser {
         this.defaults = section != null ? section : new MemoryConfiguration();
     }
 
-    DefinitionRegistry parse() {
+    /**
+     * Builds the registry from {@code config.yml} entries followed by the command-managed entries,
+     * so entries of the config file win ties (the first match wins).
+     */
+    DefinitionRegistry parse(Map<DefinitionType, List<Map<String, Object>>> modelEntries, String modelsLabel) {
         Params root = new Params(new MemoryConfiguration(), DEFAULTS_SECTION);
         StackPickup defaultStackPickup = readStackPickup(root);
         SoundSpec defaultPickupSound = readSound(root, "pickup", DEFAULT_PICKUP_SOUND);
@@ -82,20 +86,28 @@ final class DefinitionParser {
         int total = 0;
         for (DefinitionType type : DefinitionType.values()) {
             Map<String, List<PlaceableDefinition>> byValue = new HashMap<>();
-            List<Map<?, ?>> raw = config.getMapList(type.getConfigKey());
-            for (int i = 0; i < raw.size(); i++) {
-                PlaceableDefinition def = parseEntry(type, raw.get(i), type.getConfigKey() + "[" + i + "]");
-                if (def == null) {
-                    continue;
-                }
-                for (String value : def.values()) {
-                    byValue.computeIfAbsent(value, key -> new ArrayList<>()).add(def);
-                }
-                total++;
-            }
+            total += parseList(type, config.getMapList(type.getConfigKey()), type.getConfigKey(), byValue);
+            total += parseList(type, modelEntries.getOrDefault(type, List.of()),
+                    modelsLabel + ":" + type.getConfigKey(), byValue);
             index.put(type, freeze(byValue));
         }
         return new DefinitionRegistry(index, defaultStackPickup, defaultPickupSound, total);
+    }
+
+    private int parseList(DefinitionType type, List<? extends Map<?, ?>> raw, String label,
+                          Map<String, List<PlaceableDefinition>> byValue) {
+        int count = 0;
+        for (int i = 0; i < raw.size(); i++) {
+            PlaceableDefinition def = parseEntry(type, raw.get(i), label + "[" + i + "]");
+            if (def == null) {
+                continue;
+            }
+            for (String value : def.values()) {
+                byValue.computeIfAbsent(value, key -> new ArrayList<>()).add(def);
+            }
+            count++;
+        }
+        return count;
     }
 
     private static Map<String, List<PlaceableDefinition>> freeze(Map<String, List<PlaceableDefinition>> byValue) {
@@ -108,7 +120,7 @@ final class DefinitionParser {
     //  Entries
     // ------------------------------------------------------------------
 
-    private @Nullable PlaceableDefinition parseEntry(DefinitionType type, Map<?, ?> raw, String where) {
+    @Nullable PlaceableDefinition parseEntry(DefinitionType type, Map<?, ?> raw, String where) {
         Map<String, Object> copy = new HashMap<>();
         for (Map.Entry<?, ?> entry : raw.entrySet()) {
             copy.put(String.valueOf(entry.getKey()), entry.getValue());
@@ -164,16 +176,11 @@ final class DefinitionParser {
         if (value.isBlank()) {
             return;
         }
-        switch (type) {
-            case ITEM_MODEL, EQUIPABLE -> {
-                NamespacedKey key = NamespacedKey.fromString(value.trim());
-                if (key == null) {
-                    log.warning(where + ".match has an invalid identifier '" + value + "'; value skipped");
-                } else {
-                    out.add(key.toString());
-                }
-            }
-            case CUSTOM_MODEL_DATA, RENAME -> out.add(value);
+        String normalized = type.normalizeMatch(value);
+        if (normalized == null) {
+            log.warning(where + ".match has an invalid identifier '" + value + "'; value skipped");
+        } else {
+            out.add(normalized);
         }
     }
 

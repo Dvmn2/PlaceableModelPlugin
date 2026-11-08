@@ -18,8 +18,12 @@ permissions:
   placeablemodel.reload:
     description: Use /placeablemodel reload
     default: op
+  placeablemodel.config:
+    description: Manage entries with /placeablemodel list, info, add, remove, set and unset
+    default: op
   placeablemodel.admin:
     description: All administrative PlaceableModelPlugin permissions
     default: op
     children:
       placeablemodel.reload: true
+      placeablemodel.config: true

@@ -7,6 +7,10 @@
 #  Match order: custom-model-data -> item-model -> equipable -> rename
 #  (the first matching entry wins).
 #
+#  Entries can also be managed in game with /placeablemodel add, set, unset and remove.
+#  Those entries live in models.yml next to this file and are checked AFTER the entries of this file.
+#  Commands never edit this file; "defaults" below apply to the entries of both files.
+#
 #  Every entry = a match condition + optional parameters.
 #  Any parameter can be omitted: the value then comes from the "defaults" section.
 #
