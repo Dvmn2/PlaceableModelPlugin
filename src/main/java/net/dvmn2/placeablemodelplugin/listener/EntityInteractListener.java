@@ -4,7 +4,9 @@ import net.dvmn2.placeablemodelplugin.Lang;
 import net.dvmn2.placeablemodelplugin.Permissions;
 import net.dvmn2.placeablemodelplugin.PlaceableModelSettings;
 import net.dvmn2.placeablemodelplugin.config.DefinitionRegistry;
+import net.dvmn2.placeablemodelplugin.config.ItemActionMatch;
 import net.dvmn2.placeablemodelplugin.config.PlaceableDefinition;
+import net.dvmn2.placeablemodelplugin.manager.ItemActionManager;
 import net.dvmn2.placeablemodelplugin.manager.PickupResult;
 import net.dvmn2.placeablemodelplugin.manager.PlaceResult;
 import net.dvmn2.placeablemodelplugin.manager.PlacedModelManager;
@@ -27,6 +29,8 @@ import java.util.function.Supplier;
 /**
  * Right click on the Interaction entity of a placed model:
  * <ul>
+ *     <li>items in hand that have an {@code item-actions} entry: the action runs (it wins over everything below);</li>
+ *     <li>empty main hand and sneaking, the model's item has {@code music.placed}: the model's music is switched;</li>
  *     <li>empty main hand: pick the model up (the original item is returned);</li>
  *     <li>the same item in hand, {@code placement.stackable: true} and the player is not sneaking:
  *     the item is placed on top of the stack;</li>
@@ -41,14 +45,16 @@ public final class EntityInteractListener implements Listener {
     private static final double REACH_BLOCKS = 5.0;
 
     private final PlacedModelManager manager;
+    private final ItemActionManager itemActions;
     private final InteractionGuard guard;
     private final Supplier<DefinitionRegistry> registry;
     private final Supplier<PlaceableModelSettings> settings;
 
-    public EntityInteractListener(PlacedModelManager manager, InteractionGuard guard,
-                                  Supplier<DefinitionRegistry> registry,
+    public EntityInteractListener(PlacedModelManager manager, ItemActionManager itemActions,
+                                  InteractionGuard guard, Supplier<DefinitionRegistry> registry,
                                   Supplier<PlaceableModelSettings> settings) {
         this.manager = manager;
+        this.itemActions = itemActions;
         this.guard = guard;
         this.registry = registry;
         this.settings = settings;
@@ -74,10 +80,29 @@ public final class EntityInteractListener implements Listener {
 
         ItemStack held = player.getInventory().getItemInMainHand();
         if (held.getType().isAir()) {
-            handlePickup(player, interaction);
+            if (!player.isSneaking() || !handleModelMusic(player, interaction)) {
+                handlePickup(player, interaction);
+            }
         } else {
             handleHeldItem(player, interaction, held);
         }
+    }
+
+    /**
+     * Switches the music of the model when its item has {@code music.placed}.
+     *
+     * @return true when the click was used for the music, false when the model has no music
+     */
+    private boolean handleModelMusic(Player player, Interaction interaction) {
+        ItemStack stored = manager.readStoredItem(interaction);
+        if (stored == null || !itemActions.hasPlacedMusic(stored)) {
+            return false;
+        }
+        // The same guard as for clicks in the air: the client may also send a use-item click for this press.
+        if (guard.tryConsume(player, InteractionGuard.Action.ITEM_ACTION)) {
+            ResultMessages.send(player, itemActions.toggleModelMusic(player, interaction, stored));
+        }
+        return true;
     }
 
     private void handlePickup(Player player, Interaction interaction) {
@@ -90,6 +115,14 @@ public final class EntityInteractListener implements Listener {
     }
 
     private void handleHeldItem(Player player, Interaction interaction, ItemStack held) {
+        ItemActionMatch match = itemActions.find(player);
+        if (match != null) {
+            if (guard.tryConsume(player, InteractionGuard.Action.ITEM_ACTION)) {
+                ResultMessages.send(player, itemActions.perform(player, match));
+            }
+            return;
+        }
+
         PlaceableDefinition def = registry.get().find(held);
         if (def == null) {
             return;

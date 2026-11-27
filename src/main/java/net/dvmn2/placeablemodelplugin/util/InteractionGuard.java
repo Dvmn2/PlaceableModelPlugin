@@ -17,7 +17,8 @@ public final class InteractionGuard {
     public enum Action {
         BLOCK_PLACE,
         BLOCK_DENIED,
-        ENTITY_USE
+        ENTITY_USE,
+        ITEM_ACTION
     }
 
     /** Debounce window, nanoseconds (100 ms). */

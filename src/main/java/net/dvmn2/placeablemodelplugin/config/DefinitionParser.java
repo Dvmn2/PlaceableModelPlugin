@@ -56,11 +56,11 @@ final class DefinitionParser {
 
     private static final String DEFAULT_PLACE_SOUND = "minecraft:block.wood.place";
     private static final String DEFAULT_PICKUP_SOUND = "minecraft:block.wood.break";
-    private static final float DEFAULT_SOUND_VOLUME = 1.0f;
-    private static final float DEFAULT_SOUND_PITCH = 1.0f;
-    private static final float MAX_SOUND_VOLUME = 10.0f;
-    private static final float MIN_SOUND_PITCH = 0.5f;
-    private static final float MAX_SOUND_PITCH = 2.0f;
+    static final float DEFAULT_SOUND_VOLUME = 1.0f;
+    static final float DEFAULT_SOUND_PITCH = 1.0f;
+    static final float MAX_SOUND_VOLUME = 10.0f;
+    static final float MIN_SOUND_PITCH = 0.5f;
+    static final float MAX_SOUND_PITCH = 2.0f;
 
     private final ConfigurationSection config;
     private final ConfigurationSection defaults;

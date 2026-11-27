@@ -63,6 +63,11 @@
 #
 #  Note: key names changed in 2.0.0 (snake_case -> kebab-case, units in names).
 #  Old keys are ignored and reported in the console.
+#
+#  ITEM ACTIONS (item-groups and item-actions, at the end of this file)
+#  Items in the player's hands can react to each other or to the player: an item changes its model, name
+#  or lore, plays a sound, or starts music that the next use stops again. Actions are written only in this
+#  file; commands do not edit them. Use /placeablemodel reload after editing.
 # ======================================================================
 
 settings:
@@ -127,3 +132,87 @@ equipable: []
 rename: []
 #  - match: ["Zombie", "zombie"]
 #    base-item: PAPER
+
+# ----------------------------------------------------------------------
+#  Item groups and item actions
+# ----------------------------------------------------------------------
+#
+#  A selector says which item is meant. It is a map with ONE of these keys, optionally combined with "material"
+#  (all given parts must hold):
+#    custom-model-data: "knife_iron"       # first string of the item's custom_model_data (or a list of values)
+#    item-model: "mypack:knife_gold"       # the item_model component
+#    equipable: "armor:statue_head"        # equippable.asset_id
+#    rename: "Old knife"                   # the anvil name, exact match, case-sensitive
+#    material: IRON_SWORD                  # an item material, a #tag such as "#minecraft:swords", or a list of them
+#  Tags are read when the config loads; after a datapack change use /placeablemodel reload.
+#
+#  item-groups: reusable lists of selectors, referenced as "#name" in "target" and "tool".
+#  Group names use a-z, 0-9, '_', '.', '-'. Groups cannot contain other groups.
+#
+#  item-actions: each entry is one action. The first matching entry in file order wins.
+#
+#  - target: {custom-model-data: "flour_closed"}   # REQUIRED: the item that changes. A selector, "#group" or a list.
+#    tool: "#knives"          # optional: the item in the OTHER hand. Without it the action works on a single item.
+#                             # A two-item action needs both hands filled; a single-item action uses the main hand,
+#                             # or the off hand when the main hand is empty.
+#    main-hand: any           # which item must be in the main hand (two-item actions only):
+#                             #   any    - either order works (default)
+#                             #   target - the target in the main hand, the tool in the off hand
+#                             #   tool   - the tool in the main hand, the target in the off hand
+#    sneak: true              # true: the player has to sneak (shift + right click) (default true)
+#    result:                  # optional: how the target item changes. Missing keys keep the current value.
+#      material: PAPER                  # new material
+#      custom-model-data: "flour_open"  # replaces the first string of custom_model_data, other strings stay
+#      item-model: "mypack:flour_open"  # new item_model
+#      name: "<white>Open flour bag"    # new name in MiniMessage, not italic unless you use <i>
+#      lore: ["<gray>Opened"]           # new lore in MiniMessage; [] clears the lore
+#                             # With a stack, ONE item changes: the changed item goes to the inventory
+#                             # (or drops at the player's feet), the rest of the stack stays.
+#                             # The changed item must no longer match this entry, or it changes again on every use.
+#    tool-damage: 0           # durability points taken from the tool, 0..1000 (default 0)
+#    tool-consume: false      # true: one tool is used up; then tool-damage is ignored (default false)
+#                             # Creative mode neither damages nor consumes the tool.
+#    sounds:
+#      use: {sound: "mypack:item.flour.open", volume: 1.0, pitch: 1.0}
+#                             # played at the player; volume 0..10, pitch 0.5..2, sound: "" for none
+#    music:                   # optional: a long sound that the next use can stop (for single-item actions)
+#      sound: "mypack:music.track1"      # REQUIRED sound id from the resource pack
+#      volume: 1.0                       # 0..10 (default 1.0)
+#      pitch: 1.0                        # 0.5..2 (default 1.0)
+#      category: record                  # master, music, record, weather, block, hostile, neutral, player,
+#                                        # ambient or voice: the volume slider that controls it (default record)
+#      mode: toggle                      # toggle  - using it again stops the same track; a different track
+#                                        #           replaces the old one
+#                                        # restart - using it again always stops the old track and starts anew
+#      audience: self                    # self | nearby. Who hears music started from an item in hand.
+#      radius-blocks: 16.0               # nearby players that are sent the sound, blocks, 1..128 (default 16.0)
+#      duration-seconds: 0               # length of the track, 0..86400. 0 = unknown: the music counts as playing
+#                                        # until it is stopped. With a length the state resets by itself.
+#      placed: true                      # true: a placed model of this item plays the music too (default true)
+#
+#  Music started from an item in hand follows the player and keeps playing when the item leaves the hands.
+#  A player has one such track at a time. It stops when the player starts another track, uses the item again
+#  (toggle), leaves, dies or changes the world.
+#  Music of a placed model stays at the model. Sneak + right click on it with an empty main hand switches it;
+#  a normal right click still picks the model up. Everyone within radius-blocks hears it, but only those who were
+#  in range when it was switched on. Picking the model up or removing it stops the music. Models that play music
+#  need an item-model, custom-model-data, equipable or rename entry of their own to be placeable.
+#  Placing a model of the same track stops the music that the player carries.
+
+item-groups: {}
+#  knives:
+#    - {custom-model-data: "knife_iron"}
+#    - {item-model: "mypack:knife_gold"}
+#    - {material: "#minecraft:swords"}
+
+item-actions: []
+#  - target: {custom-model-data: "flour_closed"}
+#    tool: "#knives"
+#    result:
+#      custom-model-data: "flour_open"
+#    sounds:
+#      use: {sound: "mypack:item.flour.open"}
+#  - target: {custom-model-data: "player"}
+#    music:
+#      sound: "mypack:music.track1"
+#      mode: toggle

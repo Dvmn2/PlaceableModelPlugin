@@ -15,6 +15,9 @@ permissions:
   placeablemodel.pickup:
     description: Pick placed models back up
     default: true
+  placeablemodel.interact:
+    description: Use item actions (items that change or play music when used)
+    default: true
   placeablemodel.reload:
     description: Use /placeablemodel reload
     default: op

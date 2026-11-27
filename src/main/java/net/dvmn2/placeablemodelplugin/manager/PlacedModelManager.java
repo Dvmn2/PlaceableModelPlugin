@@ -9,6 +9,7 @@ import net.dvmn2.placeablemodelplugin.config.PlaceableDefinition.SoundSpec;
 import net.dvmn2.placeablemodelplugin.config.StackPickup;
 import net.dvmn2.placeablemodelplugin.event.PlaceableModelPickupEvent;
 import net.dvmn2.placeablemodelplugin.event.PlaceableModelPlaceEvent;
+import net.dvmn2.placeablemodelplugin.util.PlayerItems;
 import net.dvmn2.placeablemodelplugin.util.PluginKeys;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -33,7 +34,6 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -61,11 +61,14 @@ public final class PlacedModelManager {
     private final PlaceableModelPlugin plugin;
     private final PluginKeys keys;
     private final Supplier<DefinitionRegistry> registry;
+    private final ItemActionManager itemActions;
 
-    public PlacedModelManager(PlaceableModelPlugin plugin, PluginKeys keys, Supplier<DefinitionRegistry> registry) {
+    public PlacedModelManager(PlaceableModelPlugin plugin, PluginKeys keys, Supplier<DefinitionRegistry> registry,
+                              ItemActionManager itemActions) {
         this.plugin = plugin;
         this.keys = keys;
         this.registry = registry;
+        this.itemActions = itemActions;
     }
 
     // ------------------------------------------------------------------
@@ -93,6 +96,7 @@ public final class PlacedModelManager {
         }
         Quaternionf baseRotation = computeRotation(face, player.getLocation().getYaw(), def);
         spawnPair(origin, baseRotation, single, def);
+        itemActions.onItemPlaced(player, single);
         return PlaceResult.SUCCESS;
     }
 
@@ -134,6 +138,7 @@ public final class PlacedModelManager {
             return PlaceResult.CANCELLED;
         }
         spawnPair(origin, baseRotation, single, def);
+        itemActions.onItemPlaced(player, single);
         return PlaceResult.SUCCESS;
     }
 
@@ -212,6 +217,28 @@ public final class PlacedModelManager {
     public boolean isPlacedInteraction(Interaction interaction) {
         return PluginKeys.TYPE_INTERACTION.equals(
                 interaction.getPersistentDataContainer().get(keys.type(), PersistentDataType.STRING));
+    }
+
+    /**
+     * Reads the original item stored in the hitbox of a placed model.
+     *
+     * @return a copy of the item, or null when the data is missing or cannot be read
+     */
+    public @Nullable ItemStack readStoredItem(Interaction interaction) {
+        byte[] bytes = interaction.getPersistentDataContainer().get(keys.item(), PersistentDataType.BYTE_ARRAY);
+        if (bytes == null) {
+            return null;
+        }
+        try {
+            return ItemStack.deserializeBytes(bytes);
+        } catch (RuntimeException ex) {
+            // Stored data is untrusted: report it and let the caller fall back.
+            Location loc = interaction.getLocation();
+            plugin.getLogger().warning("Failed to deserialize the stored item of the model at "
+                    + loc.getWorld().getName() + " " + loc.getBlockX() + " " + loc.getBlockY() + " "
+                    + loc.getBlockZ() + ": " + ex.getMessage());
+            return null;
+        }
     }
 
     /**
@@ -301,22 +328,6 @@ public final class PlacedModelManager {
         return null;
     }
 
-    private @Nullable ItemStack readStoredItem(Interaction interaction) {
-        byte[] bytes = interaction.getPersistentDataContainer().get(keys.item(), PersistentDataType.BYTE_ARRAY);
-        if (bytes == null) {
-            return null;
-        }
-        try {
-            return ItemStack.deserializeBytes(bytes);
-        } catch (RuntimeException ex) {
-            // Stored data is untrusted: report it and let the caller fall back.
-            Location loc = interaction.getLocation();
-            plugin.getLogger().warning("Failed to deserialize the stored item of the model at "
-                    + loc.getWorld().getName() + " " + loc.getBlockX() + " " + loc.getBlockY() + " "
-                    + loc.getBlockZ() + ": " + ex.getMessage());
-            return null;
-        }
-    }
 
     /**
      * Model orientation. The rotation lives in the transformation rather than in the entity yaw,
@@ -393,6 +404,7 @@ public final class PlacedModelManager {
         }
 
         for (Removal removal : removals) {
+            itemActions.onModelRemoved(removal.interaction().getUniqueId());
             removal.interaction().remove();
             if (removal.display() != null) {
                 removal.display().remove();
@@ -400,7 +412,7 @@ public final class PlacedModelManager {
         }
         // If the data is damaged there is no item: the entities are just removed so they do not get in the way.
         for (ItemStack item : items) {
-            giveOrDrop(player, item);
+            PlayerItems.giveOrDrop(player, item);
         }
 
         playSound(soundLoc, sound);
@@ -472,13 +484,6 @@ public final class PlacedModelManager {
     private <T extends Event & Cancellable> boolean callCancellable(T event) {
         plugin.getServer().getPluginManager().callEvent(event);
         return event.isCancelled();
-    }
-
-    private void giveOrDrop(Player player, ItemStack item) {
-        Map<Integer, ItemStack> leftover = player.getInventory().addItem(item);
-        for (ItemStack extra : leftover.values()) {
-            player.getWorld().dropItemNaturally(player.getLocation(), extra);
-        }
     }
 
     private void playSound(Location location, @Nullable SoundSpec spec) {

@@ -22,6 +22,7 @@ public final class Lang {
     public enum Key {
         NO_PERMISSION_PLACE,
         NO_PERMISSION_PICKUP,
+        NO_PERMISSION_INTERACT,
         SURFACE_NOT_ALLOWED,
         STACK_BLOCKED,
         STACK_LIMIT,
@@ -69,6 +70,9 @@ public final class Lang {
         put(Key.NO_PERMISSION_PICKUP,
                 "<red>У вас нет прав, чтобы подбирать этот предмет.",
                 "<red>You don't have permission to pick this item up.");
+        put(Key.NO_PERMISSION_INTERACT,
+                "<red>У вас нет прав, чтобы использовать этот предмет так.",
+                "<red>You don't have permission to use this item this way.");
         put(Key.SURFACE_NOT_ALLOWED,
                 "<red>Этот предмет нельзя поставить на эту поверхность.",
                 "<red>This item cannot be placed on this surface.");
